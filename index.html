@@ -1,1 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Punjab Assembly Election Analytics (2012 – 2022)</title>
+  <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5; padding-bottom: 4rem;
+    }
+    header {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border-bottom: 1px solid var(--border); padding: 1.75rem 2rem;
+    }
+    header h1 { font-size: 1.65rem; font-weight: 700; }
+    header p { color: var(--muted); font-size: 0.95rem; margin-top: 0.25rem; }
 
+    /* Sticky Global Filter Bar */
+    .filter-bar {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(15, 23, 42, 0.94); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border); padding: 0.85rem 2rem;
+      display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+    select, input {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 0.45rem 0.75rem; border-radius: 6px; font-size: 0.9rem;
+    }
+    .legend { display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.8rem; }
+    .legend-item {
+      display: flex; align-items: center; gap: 0.35rem; background: var(--card);
+      padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--border);
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    .container { max-width: 1280px; margin: 1.5rem auto; padding: 0 1.5rem; display: grid; gap: 1.75rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.35rem; }
+    .card h2 {
+      font-size: 1.1rem; margin-bottom: 1rem; color: #e2e8f0;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;
+    }
+
+    /* KPI Strip */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.25rem; }
+    .kpi .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.55rem; font-weight: 700; margin-top: 0.2rem; }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; background: var(--card); position: sticky; top: 0; }
+    .bar-wrap { background: #0f172a; border-radius: 6px; height: 18px; width: 100%; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 6px; transition: width 0.3s ease; }
+    .badge { padding: 0.15rem 0.55rem; border-radius: 5px; font-weight: 600; font-size: 0.8rem; color: #fff; display: inline-block; }
+
+    /* 117-Seat Tile Grid */
+    .cross-filters { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 1rem; }
+    .seat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.45rem; }
+    .seat-tile {
+      padding: 0.45rem 0.55rem; border-radius: 6px; font-size: 0.75rem; font-weight: 600;
+      color: #fff; cursor: pointer; transition: transform 0.12s, opacity 0.2s;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .seat-tile:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.45); }
+    .seat-tile.dimmed { opacity: 0.16; }
+
+    .table-scroll { max-height: 450px; overflow-y: auto; }
+    #loader { text-align: center; padding: 4rem 1rem; font-size: 1.1rem; color: var(--accent); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Punjab Vidhan Sabha Election Analytics (2012 – 2022)</h1>
+  <p>Interactive constituency results, party standings, multi-year trends, and seat transitions across all 117 seats</p>
+</header>
+
+<div class="filter-bar">
+  <div class="controls">
+    <label><strong>Election Year:</strong>
+      <select id="yearSelect">
+        <option value="2022" selected>2022 Assembly</option>
+        <option value="2017">2017 Assembly</option>
+        <option value="2012">2012 Assembly</option>
+      </select>
+    </label>
+    <label><strong>Region:</strong>
+      <select id="regionSelect">
+        <option value="ALL">All Regions (117)</option>
+        <option value="MALWA">Malwa</option>
+        <option value="MAJHA">Majha</option>
+        <option value="DOABA">Doaba</option>
+      </select>
+    </label>
+    <input type="text" id="searchInput" placeholder="Search constituency or candidate..." />
+  </div>
+  <div class="legend" id="dynamicLegend"></div>
+</div>
+
+<div id="loader">Loading & decompressing TCPD_AE_Punjab_2026-5-23.csv.gz...</div>
+
+<main class="container" id="dashboard" style="display:none;">
+  <!-- KPI Summary Strip -->
+  <section class="kpis" id="kpiStrip"></section>
+
+  <!-- 1. Party Standings & Inline Seat Share -->
+  <section class="card">
+    <h2><span>1. Party Standings & Seat Share</span><span id="standingsMeta" style="font-size:0.85rem;color:var(--muted);"></span></h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Party</th>
+          <th>Seats Won</th>
+          <th style="width:38%;">Seat Share</th>
+          <th>Vote Share</th>
+          <th>Total Votes</th>
+        </tr>
+      </thead>
+      <tbody id="standingsBody"></tbody>
+    </table>
+  </section>
+
+  <!-- 2. Individual Constituency Explorer (117 Seats + 2012/2017/2022 Cross-Filters) -->
+  <section class="card">
+    <h2><span>2. View by Individual Constituencies (117 Seats)</span><span id="gridCount" style="font-size:0.85rem;color:var(--muted);"></span></h2>
+    <div class="cross-filters">
+      <select id="f2012"><option value="ALL">Based on 2012: All</option></select>
+      <select id="f2017"><option value="ALL">Based on 2017: All</option></select>
+      <select id="f2022"><option value="ALL">Based on 2022: All</option></select>
+      <button onclick="resetCrossFilters()" style="background:#334155;color:#fff;border:none;padding:0.45rem 0.85rem;border-radius:6px;cursor:pointer;">Reset Filters</button>
+    </div>
+    <div class="seat-grid" id="seatGrid"></div>
+  </section>
+
+  <!-- 3. Party-Wise Performance Trend (2012 vs 2017 vs 2022) -->
+  <section class="card">
+    <h2><span>3. Party-Wise Seat & Vote Share Trend (2012 – 2022)</span><span style="font-size:0.85rem;color:var(--muted);">Seats won across all 3 cycles</span></h2>
+    <div id="trendChart" style="width:100%;height:340px;"></div>
+  </section>
+
+  <!-- 4. Multi-Cycle Seat Transitions (2012 -> 2017 -> 2022 Sankey) -->
+  <section class="card">
+    <h2><span>4. Party Transitions Across Successive Elections (2012 → 2017 → 2022)</span><span style="font-size:0.85rem;color:var(--muted);">Hover bands to see seat shifts</span></h2>
+    <div id="sankeyChart" style="width:100%;height:460px;"></div>
+  </section>
+
+  <!-- 5. Constituency-Wise Winner Results Table -->
+  <section class="card">
+    <h2><span>5. Constituency-Wise Winner Results</span><span id="tableCount" style="font-size:0.85rem;color:var(--muted);"></span></h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>AC #</th>
+            <th>Constituency</th>
+            <th>Region</th>
+            <th>Winning Candidate</th>
+            <th>Party</th>
+            <th>Votes Gained</th>
+            <th>Vote %</th>
+            <th>Margin</th>
+          </tr>
+        </thead>
+        <tbody id="winnersBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const PARTY_COLORS = {
+  AAP: '#16a34a', INC: '#0284c7', SAD: '#1d4ed8', BJP: '#ea580c',
+  BSP: '#854d0e', LIP: '#9333ea', IND: '#64748b', CPI: '#dc2626',
+  CPM: '#b91c1c', Others: '#475569'
+};
+const getColor = (p) => PARTY_COLORS[p] || PARTY_COLORS.Others;
+
+let allRows = [];
+let winnersByYear = { 2012: [], 2017: [], 2022: [] };
+let seatHistory = {};
+
+async function init() {
+  try {
+    const res = await fetch('TCPD_AE_Punjab_2026-5-23.csv.gz');
+    if (!res.ok) throw new Error('Could not load CSV.gz file');
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const csvText = new TextDecoder().decode(fflate.gunzipSync(buf));
+
+    Papa.parse(csvText, {
+      header: true,
+      dynamicTyping: true,
+      skipEmptyLines: true,
+      complete: (results) => {
+        allRows = results.data
+          .filter(r => [2012, 2017, 2022].includes(r.Year) && r.Poll_No === 0)
+          .map(r => ({
+            ...r,
+            Party: r.Party === 'AAAP' ? 'AAP' : (r.Party || 'Others'),
+            Sub_Region: (r.Sub_Region || '').toUpperCase()
+          }));
+
+        [2012, 2017, 2022].forEach(yr => {
+          winnersByYear[yr] = allRows
+            .filter(r => r.Year === yr && r.Position === 1)
+            .sort((a, b) => a.Constituency_No - b.Constituency_No);
+
+          winnersByYear[yr].forEach(w => {
+            if (!seatHistory[w.Constituency_No]) {
+              seatHistory[w.Constituency_No] = { name: w.Constituency_Name, region: w.Sub_Region };
+            }
+            seatHistory[w.Constituency_No][yr] = w.Party;
+          });
+        });
+
+        populateCrossDropdowns();
+        renderTrendChart();
+        renderSankey();
+        renderDashboard();
+
+        document.getElementById('loader').style.display = 'none';
+        document.getElementById('dashboard').style.display = 'grid';
+      }
+    });
+  } catch (err) {
+    document.getElementById('loader').textContent = 'Error loading dataset: ' + err.message;
+  }
+}
+
+function populateCrossDropdowns() {
+  [2012, 2017, 2022].forEach(yr => {
+    const parties = [...new Set(winnersByYear[yr].map(w => w.Party))].sort();
+    const sel = document.getElementById('f' + yr);
+    parties.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p; opt.textContent = `${yr}: ${p}`;
+      sel.appendChild(opt);
+    });
+  });
+}
+
+function resetCrossFilters() {
+  ['f2012', 'f2017', 'f2022'].forEach(id => document.getElementById(id).value = 'ALL');
+  document.getElementById('searchInput').value = '';
+  document.getElementById('regionSelect').value = 'ALL';
+  renderDashboard();
+}
+
+function renderDashboard() {
+  const year = Number(document.getElementById('yearSelect').value);
+  const region = document.getElementById('regionSelect').value;
+  const query = document.getElementById('searchInput').value.trim().toLowerCase();
+  const f12 = document.getElementById('f2012').value;
+  const f17 = document.getElementById('f2017').value;
+  const f22 = document.getElementById('f2022').value;
+
+  const yearRows = allRows.filter(r => r.Year === year && (region === 'ALL' || r.Sub_Region === region));
+  const yearWinners = winnersByYear[year].filter(w => region === 'ALL' || w.Sub_Region === region);
+
+  const totalVotes = yearRows.reduce((acc, r) => acc + (r.Votes || 0), 0);
+  const partyMap = {};
+  yearRows.forEach(r => {
+    if (!partyMap[r.Party]) partyMap[r.Party] = { party: r.Party, votes: 0, seats: 0 };
+    partyMap[r.Party].votes += (r.Votes || 0);
+    if (r.Position === 1) partyMap[r.Party].seats += 1;
+  });
+
+  const standings = Object.values(partyMap)
+    .filter(p => p.seats > 0 || (p.votes / totalVotes) > 0.01)
+    .sort((a, b) => b.seats - a.seats || b.votes - a.votes);
+
+  document.getElementById('dynamicLegend').innerHTML = standings
+    .map(s => `<span class="legend-item"><span class="dot" style="background:${getColor(s.party)}"></span>${s.party} (${s.seats})</span>`)
+    .join('');
+
+  const topParty = standings[0] || { party: '-', seats: 0 };
+  const biggestWin = [...yearWinners].sort((a, b) => (b.Margin || 0) - (a.Margin || 0))[0];
+  document.getElementById('kpiStrip').innerHTML = `
+    <div class="kpi"><div class="label">Seats Analyzed</div><div class="val">${yearWinners.length}</div></div>
+    <div class="kpi"><div class="label">Leading Party (${year})</div><div class="val" style="color:${getColor(topParty.party)}">${topParty.party} (${topParty.seats})</div></div>
+    <div class="kpi"><div class="label">Total Valid Votes</div><div class="val">${totalVotes.toLocaleString()}</div></div>
+    <div class="kpi"><div class="label">Highest Margin</div><div class="val">${biggestWin ? biggestWin.Margin.toLocaleString() : '-'}</div><div style="font-size:0.75rem;color:var(--muted)">${biggestWin ? biggestWin.Constituency_Name : ''}</div></div>
+  `;
+
+  document.getElementById('standingsMeta').textContent = `${year} • ${region === 'ALL' ? 'All Punjab' : region}`;
+  document.getElementById('standingsBody').innerHTML = standings.map(s => {
+    const seatPct = ((s.seats / yearWinners.length) * 100).toFixed(1);
+    const votePct = ((s.votes / totalVotes) * 100).toFixed(2);
+    return `
+      <tr>
+        <td><span class="badge" style="background:${getColor(s.party)}">${s.party}</span></td>
+        <td><strong>${s.seats}</strong></td>
+        <td>
+          <div style="display:flex;align-items:center;gap:0.5rem;">
+            <div class="bar-wrap"><div class="bar-fill" style="width:${seatPct}%;background:${getColor(s.party)}"></div></div>
+            <span style="font-size:0.8rem;color:var(--muted);min-width:42px;">${seatPct}%</span>
+          </div>
+        </td>
+        <td>${votePct}%</td>
+        <td>${s.votes.toLocaleString()}</td>
+      </tr>
+    `;
+  }).join('');
+
+  let matchedCount = 0;
+  document.getElementById('seatGrid').innerHTML = yearWinners.map(w => {
+    const h = seatHistory[w.Constituency_No] || {};
+    const match12 = f12 === 'ALL' || h[2012] === f12;
+    const match17 = f17 === 'ALL' || h[2017] === f17;
+    const match22 = f22 === 'ALL' || h[2022] === f22;
+    const matchText = !query || w.Constituency_Name.toLowerCase().includes(query) || (w.Candidate || '').toLowerCase().includes(query);
+    const isMatch = match12 && match17 && match22 && matchText;
+    if (isMatch) matchedCount++;
+
+    return `
+      <div class="seat-tile ${isMatch ? '' : 'dimmed'}"
+           style="background:${getColor(w.Party)}"
+           title="#${w.Constituency_No} ${w.Constituency_Name} | 2012: ${h[2012] || '-'} → 2017: ${h[2017] || '-'} → 2022: ${h[2022] || '-'} | Winner: ${w.Candidate} (${(w.Votes || 0).toLocaleString()} votes)">
+        ${w.Constituency_No}. ${w.Constituency_Name}
+      </div>
+    `;
+  }).join('');
+  document.getElementById('gridCount').textContent = `Highlighting ${matchedCount} of ${yearWinners.length} seats`;
+
+  const filteredTable = yearWinners.filter(w => {
+    const h = seatHistory[w.Constituency_No] || {};
+    return (f12 === 'ALL' || h[2012] === f12) &&
+           (f17 === 'ALL' || h[2017] === f17) &&
+           (f22 === 'ALL' || h[2022] === f22) &&
+           (!query || w.Constituency_Name.toLowerCase().includes(query) || (w.Candidate || '').toLowerCase().includes(query));
+  });
+
+  document.getElementById('tableCount').textContent = `Showing ${filteredTable.length} constituencies`;
+  document.getElementById('winnersBody').innerHTML = filteredTable.map(w => `
+    <tr>
+      <td>${w.Constituency_No}</td>
+      <td><strong>${w.Constituency_Name}</strong></td>
+      <td>${w.Sub_Region}</td>
+      <td>${w.Candidate}</td>
+      <td><span class="badge" style="background:${getColor(w.Party)}">${w.Party}</span></td>
+      <td>${(w.Votes || 0).toLocaleString()}</td>
+      <td>${w.Vote_Share_Percentage}%</td>
+      <td>${(w.Margin || 0).toLocaleString()}</td>
+    </tr>
+  `).join('');
+}
+
+function renderTrendChart() {
+  const mainParties = ['AAP', 'INC', 'SAD', 'BJP', 'BSP', 'IND'];
+  const years = ['2012', '2017', '2022'];
+  const traces = mainParties.map(party => ({
+    name: party,
+    x: years,
+    y: [2012, 2017, 2022].map(yr => winnersByYear[yr].filter(w => w.Party === party).length),
+    type: 'bar',
+    marker: { color: getColor(party) }
+  }));
+
+  Plotly.newPlot('trendChart', traces, {
+    barmode: 'group',
+    paper_bgcolor: 'transparent',
+    plot_bgcolor: 'transparent',
+    font: { color: '#f8fafc' },
+    yaxis: { title: 'Seats Won', gridcolor: '#334155' },
+    margin: { l: 45, r: 15, t: 15, b: 35 }
+  }, { responsive: true });
+}
+
+function renderSankey() {
+  const nodes = [];
+  const nodeIdx = {};
+  const getNode = (yr, party) => {
+    const key = `${yr} ${party}`;
+    if (!(key in nodeIdx)) {
+      nodeIdx[key] = nodes.length;
+      nodes.push({ label: key, color: getColor(party) });
+    }
+    return nodeIdx[key];
+  };
+
+  const linksMap = {};
+  Object.values(seatHistory).forEach(h => {
+    if (h[2012] && h[2017]) {
+      const k1 = `${getNode(2012, h[2012])}->${getNode(2017, h[2017])}`;
+      linksMap[k1] = (linksMap[k1] || 0) + 1;
+    }
+    if (h[2017] && h[2022]) {
+      const k2 = `${getNode(2017, h[2017])}->${getNode(2022, h[2022])}`;
+      linksMap[k2] = (linksMap[k2] || 0) + 1;
+    }
+  });
+
+  const sources = [], targets = [], values = [];
+  Object.entries(linksMap).forEach(([pair, count]) => {
+    const [s, t] = pair.split('->').map(Number);
+    sources.push(s); targets.push(t); values.push(count);
+  });
+
+  Plotly.newPlot('sankeyChart', [{
+    type: 'sankey',
+    orientation: 'h',
+    node: {
+      pad: 15, thickness: 20, line: { color: '#0f172a', width: 1 },
+      label: nodes.map(n => n.label),
+      color: nodes.map(n => n.color)
+    },
+    link: {
+      source: sources, target: targets, value: values,
+      color: 'rgba(148, 163, 184, 0.28)'
+    }
+  }], {
+    paper_bgcolor: 'transparent',
+    font: { color: '#f8fafc', size: 12 },
+    margin: { l: 10, r: 10, t: 10, b: 10 }
+  }, { responsive: true });
+}
+
+['yearSelect', 'regionSelect', 'f2012', 'f2017', 'f2022'].forEach(id =>
+  document.getElementById(id).addEventListener('change', renderDashboard)
+);
+document.getElementById('searchInput').addEventListener('input', renderDashboard);
+
+init();
+</script>
+</body>
+</html>
