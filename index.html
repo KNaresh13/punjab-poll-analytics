@@ -7,6 +7,8 @@
   <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --border: #334155;
@@ -61,37 +63,15 @@
     .bar-fill { height: 100%; border-radius: 6px; transition: width 0.3s ease; }
     .badge { padding: 0.15rem 0.55rem; border-radius: 5px; font-weight: 600; font-size: 0.8rem; color: #fff; display: inline-block; }
 
-    /* Interactive Geographic Cartogram Map Layout */
+    /* Interactive Geographic Map Layout */
     .cross-filters { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 1rem; }
-    .map-layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1.25rem; align-items: start; }
+    .map-layout { display: grid; grid-template-columns: 1.45fr 1fr; gap: 1.25rem; align-items: start; }
     @media (max-width: 900px) { .map-layout { grid-template-columns: 1fr; } }
-    #punjabMap {
-      background: #0b1120; border: 1px solid var(--border); border-radius: 10px;
-      padding: 1rem; min-height: 520px; display: flex; flex-direction: column; justify-content: center;
-    }
-    .region-band { margin-bottom: 0.75rem; }
-    .region-title {
-      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
-      color: var(--muted); margin-bottom: 0.35rem; font-weight: 700;
-    }
-    .hex-grid { display: flex; flex-wrap: wrap; gap: 5px; }
-    .ac-node {
-      width: 44px; height: 38px; border-radius: 6px;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      font-size: 0.65rem; font-weight: 700; color: #fff; cursor: pointer;
-      transition: transform 0.12s, box-shadow 0.12s, opacity 0.2s;
-      border: 1px solid rgba(255,255,255,0.15); user-select: none;
-    }
-    .ac-node:hover, .ac-node.active {
-      transform: scale(1.16); z-index: 10;
-      box-shadow: 0 0 0 2px #fff, 0 6px 14px rgba(0,0,0,0.6);
-    }
-    .ac-node.dimmed { opacity: 0.16; }
-    .ac-node span { font-size: 0.56rem; font-weight: 500; opacity: 0.9; max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    .seat-info-panel { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 1.15rem; min-height: 520px; }
+    #punjabMap { height: 540px; width: 100%; border-radius: 10px; background: #0b1120; border: 1px solid var(--border); z-index: 1; }
+    .seat-info-panel { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 1.15rem; min-height: 540px; }
     .seat-info-panel h3 { font-size: 1.15rem; margin-bottom: 0.35rem; color: var(--accent); }
     .cycle-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; margin-top: 0.75rem; }
+    .leaflet-tooltip { background: #0f172a; color: #f8fafc; border: 1px solid #38bdf8; font-size: 0.85rem; }
 
     .table-scroll { max-height: 450px; overflow-y: auto; }
     #loader { text-align: center; padding: 4rem 1rem; font-size: 1.1rem; color: var(--accent); }
@@ -101,7 +81,7 @@
 
 <header>
   <h1>Punjab Vidhan Sabha Election Analytics (2012 – 2022)</h1>
-  <p>Interactive regional constituency map, party standings, multi-year trends, and seat transitions across all 117 seats</p>
+  <p>Interactive constituency map, party standings, multi-year trends, and seat transitions across all 117 seats</p>
 </header>
 
 <div class="filter-bar">
@@ -116,9 +96,9 @@
     <label><strong>Region:</strong>
       <select id="regionSelect">
         <option value="ALL">All Regions (117)</option>
-        <option value="MALWA">Malwa (69)</option>
-        <option value="MAJHA">Majha (25)</option>
-        <option value="DOABA">Doaba (23)</option>
+        <option value="MALWA">Malwa</option>
+        <option value="MAJHA">Majha</option>
+        <option value="DOABA">Doaba</option>
       </select>
     </label>
     <input type="text" id="searchInput" placeholder="Search constituency or candidate..." />
@@ -126,7 +106,7 @@
   <div class="legend" id="dynamicLegend"></div>
 </div>
 
-<div id="loader">Loading Punjab election dataset (2012 – 2022)...</div>
+<div id="loader">Loading Punjab election data & constituency map...</div>
 
 <main class="container" id="dashboard" style="display:none;">
   <section class="kpis" id="kpiStrip"></section>
@@ -148,9 +128,9 @@
     </table>
   </section>
 
-  <!-- 2. Interactive Regional Constituency Map -->
+  <!-- 2. Interactive Geographic Constituency Map -->
   <section class="card">
-    <h2><span>2. Interactive Punjab Constituency Map (117 Seats by Region)</span><span id="gridCount" style="font-size:0.85rem;color:var(--muted);"></span></h2>
+    <h2><span>2. Interactive Punjab Constituency Map (117 Seats)</span><span id="gridCount" style="font-size:0.85rem;color:var(--muted);"></span></h2>
     <div class="cross-filters">
       <select id="f2012"><option value="ALL">Based on 2012: All</option></select>
       <select id="f2017"><option value="ALL">Based on 2017: All</option></select>
@@ -161,7 +141,7 @@
       <div id="punjabMap"></div>
       <div class="seat-info-panel" id="seatInspector">
         <h3>Click or Hover Any Constituency</h3>
-        <p style="color:var(--muted);font-size:0.9rem;">Explore candidate winners, vote shares, margins, and 2012 → 2017 → 2022 party shifts across Majha, Doaba, and Malwa.</p>
+        <p style="color:var(--muted);font-size:0.9rem;">Explore candidate winners, vote shares, margins, and 2012 → 2017 → 2022 party shifts directly on the map.</p>
       </div>
     </div>
   </section>
@@ -212,11 +192,20 @@ const getColor = (p) => PARTY_COLORS[p] || PARTY_COLORS.Others;
 let allRows = [];
 let winnersByYear = { 2012: [], 2017: [], 2022: [] };
 let seatHistory = {};
-let selectedAc = null;
+let acByName = {};
+let map, geoLayer, punjabGeoData = null;
 
 async function init() {
   try {
-    const csvRes = await fetch('TCPD_AE_Punjab_2026-5-23.csv.gz');
+    const [csvRes, geoRes] = await Promise.all([
+      fetch('TCPD_AE_Punjab_2026-5-23.csv.gz'),
+      fetch('punjab_ac.geojson').catch(() => null)
+    ]);
+
+    if (geoRes && geoRes.ok) {
+      punjabGeoData = await geoRes.json();
+    }
+
     const buf = new Uint8Array(await csvRes.arrayBuffer());
     const csvText = new TextDecoder().decode(fflate.gunzipSync(buf));
 
@@ -241,6 +230,7 @@ async function init() {
           winnersByYear[yr].forEach(w => {
             if (!seatHistory[w.Constituency_No]) {
               seatHistory[w.Constituency_No] = { name: w.Constituency_Name, region: w.Sub_Region, details: {} };
+              acByName[w.Constituency_Name.toUpperCase().replace(/[^A-Z]/g, '')] = w.Constituency_No;
             }
             seatHistory[w.Constituency_No][yr] = w.Party;
             seatHistory[w.Constituency_No].details[yr] = w;
@@ -248,13 +238,15 @@ async function init() {
         });
 
         populateCrossDropdowns();
+        initMap();
         renderTrendChart();
         renderSankey();
         renderDashboard();
-        inspectSeat(107); // Default spotlight: Dhuri
+        inspectSeat(107);
 
         document.getElementById('loader').style.display = 'none';
         document.getElementById('dashboard').style.display = 'grid';
+        setTimeout(() => map && map.invalidateSize(), 250);
       }
     });
   } catch (err) {
@@ -262,12 +254,19 @@ async function init() {
   }
 }
 
-function inspectSeat(acNo) {
-  selectedAc = acNo;
-  document.querySelectorAll('.ac-node').forEach(el => {
-    el.classList.toggle('active', Number(el.dataset.ac) === acNo);
-  });
+function getFeatureAcNo(props) {
+  if (!props) return null;
+  const rawNo = props.AC_NO ?? props.ac_no ?? props.Ac_No;
+  if (rawNo && seatHistory[Number(rawNo)]) return Number(rawNo);
+  const rawName = (props.AC_NAME || props.ac_name || '').toUpperCase().replace(/[^A-Z]/g, '');
+  return acByName[rawName] || null;
+}
 
+function initMap() {
+  map = L.map('punjabMap', { zoomControl: true, attributionControl: false }).setView([31.05, 75.4], 7.4);
+}
+
+function inspectSeat(acNo) {
   const h = seatHistory[acNo];
   if (!h) return;
   const cards = [2022, 2017, 2012].map(yr => {
@@ -369,49 +368,46 @@ function renderDashboard() {
     `;
   }).join('');
 
-  // Render Regional Constituency Cartogram Map (Majha -> Doaba -> Malwa)
   let matchedCount = 0;
-  const regionsOrder = [
-    { key: 'MAJHA', label: 'Majha Belt (AC #1 – #25 • North)' },
-    { key: 'DOABA', label: 'Doaba Belt (AC #26 – #48 • Central-East)' },
-    { key: 'MALWA', label: 'Malwa Belt (AC #49 – #117 • South)' }
-  ];
+  if (geoLayer) map.removeLayer(geoLayer);
 
-  const mapHtml = regionsOrder
-    .filter(reg => region === 'ALL' || region === reg.key)
-    .map(reg => {
-      const regSeats = yearWinners.filter(w => w.Sub_Region === reg.key);
-      const nodesHtml = regSeats.map(w => {
-        const h = seatHistory[w.Constituency_No] || {};
-        const isMatch = (f12 === 'ALL' || h[2012] === f12) &&
-                        (f17 === 'ALL' || h[2017] === f17) &&
-                        (f22 === 'ALL' || h[2022] === f22) &&
-                        (!query || w.Constituency_Name.toLowerCase().includes(query) || (w.Candidate || '').toLowerCase().includes(query));
-        if (isMatch) matchedCount++;
-        const shortName = w.Constituency_Name.split(' ')[0];
-        return `
-          <div class="ac-node ${isMatch ? '' : 'dimmed'} ${selectedAc === w.Constituency_No ? 'active' : ''}"
-               data-ac="${w.Constituency_No}"
-               style="background:${getColor(w.Party)}"
-               onclick="inspectSeat(${w.Constituency_No})"
-               onmouseover="inspectSeat(${w.Constituency_No})"
-               title="#${w.Constituency_No} ${w.Constituency_Name} (${w.Party})">
-            #${w.Constituency_No}
-            <span>${shortName}</span>
-          </div>
-        `;
-      }).join('');
+  if (punjabGeoData && punjabGeoData.features && punjabGeoData.features.length) {
+    geoLayer = L.geoJSON(punjabGeoData, {
+      style: (feature) => {
+        const acNo = getFeatureAcNo(feature.properties);
+        const h = seatHistory[acNo] || {};
+        const party = h[year] || 'Others';
+        const regionMatch = region === 'ALL' || h.region === region;
+        const isMatch = regionMatch &&
+          (f12 === 'ALL' || h[2012] === f12) &&
+          (f17 === 'ALL' || h[2017] === f17) &&
+          (f22 === 'ALL' || h[2022] === f22) &&
+          (!query || (h.name || '').toLowerCase().includes(query) || (h.details?.[year]?.Candidate || '').toLowerCase().includes(query));
 
-      return `
-        <div class="region-band">
-          <div class="region-title">${reg.label} — ${regSeats.length} Seats</div>
-          <div class="hex-grid">${nodesHtml}</div>
-        </div>
-      `;
-    }).join('');
+        if (isMatch && acNo) matchedCount++;
+        return {
+          fillColor: getColor(party),
+          weight: isMatch ? 1.2 : 0.4,
+          opacity: 1,
+          color: '#0f172a',
+          fillOpacity: isMatch ? 0.9 : 0.14
+        };
+      },
+      onEachFeature: (feature, layer) => {
+        const acNo = getFeatureAcNo(feature.properties);
+        const h = seatHistory[acNo];
+        if (h) {
+          const w = h.details[year];
+          layer.bindTooltip(`<strong>#${acNo} ${h.name}</strong><br/>${year}: ${w ? w.Party + ' (' + w.Candidate + ')' : '-'}<br/>2012→17→22: ${h[2012]} → ${h[2017]} → ${h[2022]}`);
+          layer.on('click', () => inspectSeat(acNo));
+          layer.on('mouseover', () => inspectSeat(acNo));
+        }
+      }
+    }).addTo(map);
+    if (geoLayer.getBounds().isValid()) map.fitBounds(geoLayer.getBounds());
+  }
 
-  document.getElementById('punjabMap').innerHTML = mapHtml;
-  document.getElementById('gridCount').textContent = `Highlighting ${matchedCount} of ${yearWinners.length} seats`;
+  document.getElementById('gridCount').textContent = `Highlighting ${matchedCount || yearWinners.length} of ${yearWinners.length} seats`;
 
   const filteredTable = yearWinners.filter(w => {
     const h = seatHistory[w.Constituency_No] || {};
