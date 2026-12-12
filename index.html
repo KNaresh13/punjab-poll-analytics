@@ -5,11 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Punjab Assembly Election Analytics (2012 – 2022)</title>
   <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --border: #334155;
@@ -59,20 +57,37 @@
 
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
     th, td { text-align: left; padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; background: var(--card); position: sticky; top: 0; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; background: var(--card); position: sticky; top: 0; z-index: 2; }
     .bar-wrap { background: #0f172a; border-radius: 6px; height: 18px; width: 100%; overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 6px; transition: width 0.3s ease; }
     .badge { padding: 0.15rem 0.55rem; border-radius: 5px; font-weight: 600; font-size: 0.8rem; color: #fff; display: inline-block; }
 
-    /* Interactive Map Layout */
+    /* Regional Constituency Map Layout */
     .cross-filters { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 1rem; }
     .map-layout { display: grid; grid-template-columns: 1.45fr 1fr; gap: 1.25rem; align-items: start; }
     @media (max-width: 900px) { .map-layout { grid-template-columns: 1fr; } }
-    #punjabMap { height: 520px; width: 100%; border-radius: 10px; background: #0b1120; border: 1px solid var(--border); z-index: 1; overflow-y: auto; }
-    .seat-info-panel { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 1.15rem; min-height: 520px; }
+    #punjabMap {
+      height: 540px; width: 100%; border-radius: 10px; background: #0b1120;
+      border: 1px solid var(--border); overflow-y: auto;
+    }
+    .seat-info-panel { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 1.15rem; min-height: 540px; }
     .seat-info-panel h3 { font-size: 1.15rem; margin-bottom: 0.35rem; color: var(--accent); }
     .cycle-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; margin-top: 0.75rem; }
-    .leaflet-tooltip { background: #0f172a; color: #f8fafc; border: 1px solid #38bdf8; font-size: 0.85rem; }
+
+    /* Kharar Booth Shelf */
+    .shelf-highlight { border: 1px solid #0284c7; box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.15); }
+    .narrative-box {
+      background: #0f172a; border-left: 3px solid var(--accent);
+      padding: 0.9rem 1.1rem; border-radius: 6px; margin-bottom: 1.15rem;
+      font-size: 0.88rem; color: #cbd5e1; line-height: 1.6;
+    }
+    .grade-pill { padding: 0.12rem 0.5rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; color: #fff; }
+    .grade-A { background: #15803d; }
+    .grade-B { background: #0369a1; }
+    .grade-C { background: #b45309; }
+    .grade-D { background: #475569; }
+    .kharar-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 1.25rem; margin-bottom: 1.25rem; }
+    @media (max-width: 900px) { .kharar-grid { grid-template-columns: 1fr; } }
 
     .table-scroll { max-height: 450px; overflow-y: auto; }
     #loader { text-align: center; padding: 4rem 1rem; font-size: 1.1rem; color: var(--accent); }
@@ -82,7 +97,7 @@
 
 <header>
   <h1>Punjab Vidhan Sabha Election Analytics (2012 – 2022)</h1>
-  <p>Interactive constituency map, party standings, multi-year trends, and seat transitions across all 117 seats</p>
+  <p>Statewide constituency analytics (117 seats) & granular Form-20 polling booth grading shelf for Kharar (AC #052)</p>
 </header>
 
 <div class="filter-bar">
@@ -107,7 +122,7 @@
   <div class="legend" id="dynamicLegend"></div>
 </div>
 
-<div id="loader">Loading Punjab election data & constituency map...</div>
+<div id="loader">Loading Punjab election data & Kharar Form-20 booth workbook...</div>
 
 <main class="container" id="dashboard" style="display:none;">
   <section class="kpis" id="kpiStrip"></section>
@@ -129,9 +144,9 @@
     </table>
   </section>
 
-  <!-- 2. Interactive Geographic Constituency Map -->
+  <!-- 2. Interactive Regional Constituency Map -->
   <section class="card">
-    <h2><span>2. Interactive Punjab Constituency Map (117 Seats)</span><span id="gridCount" style="font-size:0.85rem;color:var(--muted);"></span></h2>
+    <h2><span>2. Interactive Punjab Constituency Explorer (117 Seats by Region)</span><span id="gridCount" style="font-size:0.85rem;color:var(--muted);"></span></h2>
     <div class="cross-filters">
       <select id="f2012"><option value="ALL">Based on 2012: All</option></select>
       <select id="f2017"><option value="ALL">Based on 2017: All</option></select>
@@ -142,7 +157,7 @@
       <div id="punjabMap"></div>
       <div class="seat-info-panel" id="seatInspector">
         <h3>Click or Hover Any Constituency</h3>
-        <p style="color:var(--muted);font-size:0.9rem;">Explore candidate winners, vote shares, margins, and 2012 → 2017 → 2022 party shifts directly on the map.</p>
+        <p style="color:var(--muted);font-size:0.9rem;">Explore candidate winners, vote shares, margins, and 2012 → 2017 → 2022 party shifts.</p>
       </div>
     </div>
   </section>
@@ -180,6 +195,133 @@
       </table>
     </div>
   </section>
+
+  <!-- 6. DEDICATED SHELF: KHARAR (052) FORM-20 BOOTH GRADING (2012–2022) -->
+  <section class="card shelf-highlight" id="khararShelf">
+    <h2>
+      <span>6. Deep-Dive Shelf: Kharar (AC #052) Form-20 Polling Booth Grading (2012 – 2022)</span>
+      <span style="font-size:0.82rem;color:var(--accent);">759 Polling Stations • Grade A (≥50%), B (31–49%), C (20–30%), D (&lt;20%)</span>
+    </h2>
+
+    <div class="narrative-box">
+      <strong>Decade-Long Transformation (2012 → 2017 → 2022):</strong>
+      In <strong>2012</strong> (193 booths), Kharar saw a balanced bi-polar contest between <strong>INC</strong> (Jagmohan Singh: 49,440 votes, 37.0%; 19 Grade A, 122 Grade B) and <strong>SAD</strong> (Ujjagar Singh: 42,664 votes, 32.0%; 13 Grade A, 93 Grade B), alongside localized Independent pockets (Arjan Singh: 8 Grade A booths, including 67% at Booth 111).
+      In <strong>2017</strong> (250 booths), <strong>AAP</strong>'s entry created a tight three-way split won by Kanwar Sandhu (54,171 votes, 34.2%; 14 Grade A, 143 Grade B) narrowly ahead of INC (52,159 votes, 32.9%) and SAD (46,807 votes, 29.5%).
+      By <strong>2022</strong> (316 booths), Anmol Gagan Maan (<strong>AAP</strong>) swept with 78,273 votes (44.56%), capturing <strong>104 Grade A</strong> and <strong>186 Grade B</strong> booths (over 31% vote share in nearly 92% of the constituency), pushing SAD to zero Grade A booths and relegating INC and BJP predominantly into Grade D.
+    </div>
+
+    <div class="kharar-grid">
+      <div>
+        <h3 style="font-size:0.95rem;color:#e2e8f0;margin-bottom:0.5rem;">Booth Grade Distribution by Candidate & Cycle</h3>
+        <div id="khararGradeChart" style="width:100%;height:340px;"></div>
+      </div>
+      <div>
+        <h3 style="font-size:0.95rem;color:#e2e8f0;margin-bottom:0.5rem;">Cycle-by-Cycle Candidate Booth Scorecard</h3>
+        <div class="table-scroll" style="max-height:340px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Year</th>
+                <th>Candidate (Party)</th>
+                <th>Votes (%)</th>
+                <th>A</th>
+                <th>B</th>
+                <th>C</th>
+                <th>D</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>2012</td>
+                <td>Jagmohan Singh <span class="badge" style="background:#0284c7">INC</span></td>
+                <td>49,440 (37.0%)</td>
+                <td><strong>19</strong></td><td>122</td><td>42</td><td>10</td>
+              </tr>
+              <tr>
+                <td>2012</td>
+                <td>Ujjagar Singh <span class="badge" style="background:#1d4ed8">SAD</span></td>
+                <td>42,664 (32.0%)</td>
+                <td><strong>13</strong></td><td>93</td><td>58</td><td>29</td>
+              </tr>
+              <tr>
+                <td>2012</td>
+                <td>Arjan Singh <span class="badge" style="background:#64748b">IND</span></td>
+                <td>22,881 (17.1%)</td>
+                <td><strong>8</strong></td><td>24</td><td>45</td><td>116</td>
+              </tr>
+              <tr>
+                <td>2017</td>
+                <td>Kanwar Sandhu <span class="badge" style="background:#16a34a">AAP</span></td>
+                <td>54,171 (34.2%)</td>
+                <td><strong>14</strong></td><td>143</td><td>69</td><td>24</td>
+              </tr>
+              <tr>
+                <td>2017</td>
+                <td>Jagmohan Singh Kang <span class="badge" style="background:#0284c7">INC</span></td>
+                <td>52,159 (32.9%)</td>
+                <td><strong>7</strong></td><td>141</td><td>84</td><td>18</td>
+              </tr>
+              <tr>
+                <td>2017</td>
+                <td>Ranjit Singh Gill <span class="badge" style="background:#1d4ed8">SAD</span></td>
+                <td>46,807 (29.5%)</td>
+                <td><strong>6</strong></td><td>85</td><td>114</td><td>45</td>
+              </tr>
+              <tr>
+                <td>2022</td>
+                <td>Anmol Gagan Maan <span class="badge" style="background:#16a34a">AAP</span></td>
+                <td>78,273 (44.56%)</td>
+                <td><strong>104</strong></td><td>186</td><td>23</td><td>3</td>
+              </tr>
+              <tr>
+                <td>2022</td>
+                <td>Ranjit Singh Gill <span class="badge" style="background:#1d4ed8">SAD</span></td>
+                <td>40,388 (23.00%)</td>
+                <td>0</td><td>51</td><td>170</td><td>95</td>
+              </tr>
+              <tr>
+                <td>2022</td>
+                <td>Vijay Sharma Tinku <span class="badge" style="background:#0284c7">INC</span></td>
+                <td>23,291 (13.26%)</td>
+                <td>0</td><td>4</td><td>15</td><td>297</td>
+              </tr>
+              <tr>
+                <td>2022</td>
+                <td>Kamal Deep Singh Saini <span class="badge" style="background:#ea580c">BJP</span></td>
+                <td>15,249 (8.68%)</td>
+                <td>0</td><td>1</td><td>4</td><td>311</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Workbook Explorer for Kharar_Elections_Booth_Grading_2012_2017_2022.xlsx -->
+    <div style="border-top:1px solid var(--border);padding-top:1rem;">
+      <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+        <div style="display:flex;flex-wrap:wrap;gap:0.65rem;align-items:center;">
+          <strong>Explore Booth Records:</strong>
+          <select id="khararSheetSelect"><option value="ALL">Loading workbook sheets...</option></select>
+          <select id="khararGradeFilter">
+            <option value="ALL">All Grades (A–D)</option>
+            <option value="A">Grade A (≥50%)</option>
+            <option value="B">Grade B (31–49%)</option>
+            <option value="C">Grade C (20–30%)</option>
+            <option value="D">Grade D (&lt;20%)</option>
+          </select>
+          <input type="text" id="khararSearchInput" placeholder="Search booth #, locality, or candidate..." />
+        </div>
+        <span id="khararRowCount" style="font-size:0.82rem;color:var(--muted);"></span>
+      </div>
+      <div class="table-scroll" style="max-height:380px;">
+        <table id="khararBoothTable">
+          <thead id="khararBoothHead"></thead>
+          <tbody id="khararBoothBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -193,57 +335,16 @@ const getColor = (p) => PARTY_COLORS[p] || PARTY_COLORS.Others;
 let allRows = [];
 let winnersByYear = { 2012: [], 2017: [], 2022: [] };
 let seatHistory = {};
-let acByName = {};
-let map = null, geoLayer = null, punjabGeoData = null;
-
-async function loadGeoJSON() {
-  const urls = [
-    'https://cdn.jsdelivr.net/gh/datameet/maps@master/assembly-constituencies/India_AC.geojson',
-    'https://raw.githubusercontent.com/datameet/maps/master/assembly-constituencies/India_AC.geojson',
-    'https://cdn.jsdelivr.net/gh/HindustanTimesLabs/shapefiles@master/state_ut/punjab/assembly/punjab_assembly.json'
-  ];
-
-  // 1. Try reading any .geojson/.json inside your uploaded repo zip first
-  try {
-    const zipRes = await fetch('6390d2f5e005255867808b0e04a1add0-970046585edc2246e64253f38a6532f8f31b9e8a.zip');
-    if (zipRes.ok) {
-      const zip = await JSZip.loadAsync(await zipRes.arrayBuffer());
-      const geoEntry = Object.values(zip.files).find(f => !f.dir && (f.name.endsWith('.geojson') || f.name.endsWith('.json')));
-      if (geoEntry) {
-        const parsed = JSON.parse(await geoEntry.async('string'));
-        if (parsed && parsed.features) return parsed;
-      }
-    }
-  } catch (e) {}
-
-  // 2. Try public Punjab Assembly GeoJSON mirrors
-  for (const url of urls) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (data && data.features) {
-        const pbFeatures = data.features.filter(f => {
-          const st = (f.properties?.ST_NAME || f.properties?.STATE || f.properties?.state || '').toUpperCase();
-          return !st || st === 'PUNJAB';
-        });
-        if (pbFeatures.length >= 100) {
-          return { type: 'FeatureCollection', features: pbFeatures };
-        }
-      }
-    } catch (e) {}
-  }
-  return null;
-}
+let selectedAc = 52; // Highlight Kharar (#052) by default!
+let khararSheets = {};
 
 async function init() {
   try {
-    const [csvRes, geo] = await Promise.all([
+    const [csvRes, xlsxRes] = await Promise.all([
       fetch('TCPD_AE_Punjab_2026-5-23.csv.gz'),
-      loadGeoJSON()
+      fetch('Kharar_Elections_Booth_Grading_2012_2017_2022.xlsx').catch(() => null)
     ]);
 
-    punjabGeoData = geo;
     const buf = new Uint8Array(await csvRes.arrayBuffer());
     const csvText = new TextDecoder().decode(fflate.gunzipSync(buf));
 
@@ -268,7 +369,6 @@ async function init() {
           winnersByYear[yr].forEach(w => {
             if (!seatHistory[w.Constituency_No]) {
               seatHistory[w.Constituency_No] = { name: w.Constituency_Name, region: w.Sub_Region, details: {} };
-              acByName[w.Constituency_Name.toUpperCase().replace(/[^A-Z]/g, '')] = w.Constituency_No;
             }
             seatHistory[w.Constituency_No][yr] = w.Party;
             seatHistory[w.Constituency_No].details[yr] = w;
@@ -276,39 +376,106 @@ async function init() {
         });
 
         populateCrossDropdowns();
-        if (punjabGeoData && punjabGeoData.features && punjabGeoData.features.length) {
-          initMap();
-        }
         renderTrendChart();
         renderSankey();
+        renderKhararChart();
         renderDashboard();
+        inspectSeat(52); // Spotlight Kharar (#052)
 
         document.getElementById('loader').style.display = 'none';
         document.getElementById('dashboard').style.display = 'grid';
-        setTimeout(() => map && map.invalidateSize(), 250);
       }
     });
+
+    if (xlsxRes && xlsxRes.ok) {
+      const wbBuf = await xlsxRes.arrayBuffer();
+      const workbook = XLSX.read(wbBuf, { type: 'array' });
+      const sheetSel = document.getElementById('khararSheetSelect');
+      sheetSel.innerHTML = '';
+
+      workbook.SheetNames.forEach((name, idx) => {
+        const rows = XLSX.utils.sheet_to_json(workbook.Sheets[name], { defval: '' });
+        khararSheets[name] = rows;
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = `${name} (${rows.length} rows)`;
+        if (idx === 0) opt.selected = true;
+        sheetSel.appendChild(opt);
+      });
+      renderKhararTable();
+    } else {
+      document.getElementById('khararRowCount').textContent = 'Upload Kharar_Elections_Booth_Grading_2012_2017_2022.xlsx to browse booth rows.';
+    }
   } catch (err) {
     document.getElementById('loader').textContent = 'Error loading dataset: ' + err.message;
   }
 }
 
-function getFeatureAcNo(props) {
-  if (!props) return null;
-  const rawNo = props.AC_NO ?? props.ac_no ?? props.Ac_No ?? props.AC_CODE ?? props.ac_code;
-  if (rawNo && seatHistory[Number(rawNo)]) return Number(rawNo);
-  const rawName = (props.AC_NAME || props.ac_name || props.Ac_Name || props.NAME || '').toUpperCase().replace(/[^A-Z]/g, '');
-  return acByName[rawName] || null;
+function renderKhararChart() {
+  const labels = [
+    '2012 INC', '2012 SAD', '2012 IND',
+    '2017 AAP', '2017 INC', '2017 SAD',
+    '2022 AAP', '2022 SAD', '2022 INC', '2022 BJP'
+  ];
+  const gradeA = [19, 13, 8, 14, 7, 6, 104, 0, 0, 0];
+  const gradeB = [122, 93, 24, 143, 141, 85, 186, 51, 4, 1];
+  const gradeC = [42, 58, 45, 69, 84, 114, 23, 170, 15, 4];
+  const gradeD = [10, 29, 116, 24, 18, 45, 3, 95, 297, 311];
+
+  Plotly.newPlot('khararGradeChart', [
+    { name: 'Grade A (≥50%)', x: labels, y: gradeA, type: 'bar', marker: { color: '#16a34a' } },
+    { name: 'Grade B (31–49%)', x: labels, y: gradeB, type: 'bar', marker: { color: '#0284c7' } },
+    { name: 'Grade C (20–30%)', x: labels, y: gradeC, type: 'bar', marker: { color: '#d97706' } },
+    { name: 'Grade D (<20%)', x: labels, y: gradeD, type: 'bar', marker: { color: '#475569' } }
+  ], {
+    barmode: 'stack',
+    paper_bgcolor: 'transparent',
+    plot_bgcolor: 'transparent',
+    font: { color: '#f8fafc', size: 11 },
+    yaxis: { title: 'Polling Booths', gridcolor: '#334155' },
+    legend: { orientation: 'h', y: 1.15 },
+    margin: { l: 45, r: 10, t: 25, b: 65 }
+  }, { responsive: true });
 }
 
-function initMap() {
-  map = L.map('punjabMap', {
-    zoomControl: true,
-    attributionControl: false
-  }).setView([31.05, 75.4], 7.4);
+function renderKhararTable() {
+  const sheetName = document.getElementById('khararSheetSelect').value;
+  const gradeFilter = document.getElementById('khararGradeFilter').value;
+  const q = document.getElementById('khararSearchInput').value.trim().toLowerCase();
+  const rows = khararSheets[sheetName] || [];
+
+  if (!rows.length) {
+    document.getElementById('khararBoothHead').innerHTML = '';
+    document.getElementById('khararBoothBody').innerHTML = '<tr><td style="color:var(--muted)">No rows in selected sheet.</td></tr>';
+    return;
+  }
+
+  const cols = Object.keys(rows[0]);
+  document.getElementById('khararBoothHead').innerHTML =
+    '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+
+  const filtered = rows.filter(r => {
+    const vals = Object.values(r).map(v => String(v));
+    const matchesSearch = !q || vals.some(v => v.toLowerCase().includes(q));
+    const matchesGrade = gradeFilter === 'ALL' || vals.some(v => v.trim().toUpperCase() === gradeFilter || v.trim().toUpperCase() === 'GRADE ' + gradeFilter);
+    return matchesSearch && matchesGrade;
+  });
+
+  document.getElementById('khararRowCount').textContent = `Showing ${filtered.length} of ${rows.length} rows (${sheetName})`;
+  document.getElementById('khararBoothBody').innerHTML = filtered.slice(0, 350).map(r => {
+    return '<tr>' + cols.map(c => {
+      const val = String(r[c] ?? '');
+      const upper = val.trim().toUpperCase();
+      if (['A', 'B', 'C', 'D'].includes(upper) && c.toLowerCase().includes('grade')) {
+        return `<td><span class="grade-pill grade-${upper}">${upper}</span></td>`;
+      }
+      return `<td>${val}</td>`;
+    }).join('') + '</tr>';
+  }).join('');
 }
 
 function inspectSeat(acNo) {
+  selectedAc = acNo;
   const h = seatHistory[acNo];
   if (!h) return;
   const cards = [2022, 2017, 2012].map(yr => {
@@ -328,10 +495,15 @@ function inspectSeat(acNo) {
     `;
   }).join('');
 
+  const jumpLink = acNo === 52
+    ? `<div style="margin-top:0.75rem;"><a href="#khararShelf" style="color:var(--accent);font-size:0.85rem;font-weight:600;">↓ Jump to Kharar (052) 759-Booth Form-20 Grading Shelf</a></div>`
+    : '';
+
   document.getElementById('seatInspector').innerHTML = `
     <h3>#${acNo} ${h.name}</h3>
-    <div style="color:var(--muted);font-size:0.85rem;margin-bottom:0.5rem;">Region: ${h.region}</div>
+    <div style="color:var(--muted);font-size:0.85rem;margin-bottom:0.5rem;">Region: ${h.region} • History: ${h[2012]} → ${h[2017]} → ${h[2022]}</div>
     ${cards}
+    ${jumpLink}
   `;
 }
 
@@ -352,6 +524,65 @@ function resetCrossFilters() {
   document.getElementById('searchInput').value = '';
   document.getElementById('regionSelect').value = 'ALL';
   renderDashboard();
+}
+
+function renderRegionalSeats(year, region, query, f12, f17, f22) {
+  const container = document.getElementById('punjabMap');
+  container.innerHTML = '';
+
+  let matchedCount = 0;
+  const div = document.createElement('div');
+  div.style.cssText = 'padding:1rem;height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:0.85rem;';
+
+  const regions = [
+    { key: 'MAJHA', title: 'Majha (25 Seats)' },
+    { key: 'DOABA', title: 'Doaba (23 Seats)' },
+    { key: 'MALWA', title: 'Malwa (69 Seats)' }
+  ].filter(r => region === 'ALL' || region === r.key);
+
+  regions.forEach(reg => {
+    const seats = winnersByYear[year].filter(w => w.Sub_Region === reg.key);
+    const section = document.createElement('div');
+
+    const heading = document.createElement('div');
+    heading.textContent = reg.title;
+    heading.style.cssText = 'font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;margin-bottom:0.4rem;';
+    section.appendChild(heading);
+
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:0.4rem;';
+
+    seats.forEach(w => {
+      const h = seatHistory[w.Constituency_No] || {};
+      const isMatch =
+        (f12 === 'ALL' || h[2012] === f12) &&
+        (f17 === 'ALL' || h[2017] === f17) &&
+        (f22 === 'ALL' || h[2022] === f22) &&
+        (!query ||
+          w.Constituency_Name.toLowerCase().includes(query) ||
+          (w.Candidate || '').toLowerCase().includes(query));
+
+      if (isMatch) matchedCount++;
+
+      const chip = document.createElement('div');
+      const isActive = selectedAc === w.Constituency_No;
+      chip.style.cssText = `background:${getColor(w.Party)};opacity:${isMatch ? 1 : 0.18};padding:0.4rem 0.5rem;border-radius:6px;font-size:0.74rem;font-weight:600;color:#fff;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:${isActive ? '2px solid #fff' : '1px solid rgba(255,255,255,0.12)'};`;
+      chip.textContent = `${w.Constituency_No}. ${w.Constituency_Name}`;
+      chip.title = `#${w.Constituency_No} ${w.Constituency_Name} (${w.Party})`;
+      chip.onclick = () => {
+        inspectSeat(w.Constituency_No);
+        renderDashboard();
+      };
+      chip.onmouseover = () => inspectSeat(w.Constituency_No);
+      grid.appendChild(chip);
+    });
+
+    section.appendChild(grid);
+    div.appendChild(section);
+  });
+
+  container.appendChild(div);
+  return matchedCount;
 }
 
 function renderDashboard() {
@@ -410,61 +641,8 @@ function renderDashboard() {
     `;
   }).join('');
 
-  let matchedCount = 0;
-  if (map && punjabGeoData && punjabGeoData.features && punjabGeoData.features.length) {
-    if (geoLayer) map.removeLayer(geoLayer);
-    geoLayer = L.geoJSON(punjabGeoData, {
-      style: (feature) => {
-        const acNo = getFeatureAcNo(feature.properties);
-        const h = seatHistory[acNo] || {};
-        const party = h[year] || 'Others';
-        const regionMatch = region === 'ALL' || h.region === region;
-        const isMatch = regionMatch &&
-          (f12 === 'ALL' || h[2012] === f12) &&
-          (f17 === 'ALL' || h[2017] === f17) &&
-          (f22 === 'ALL' || h[2022] === f22) &&
-          (!query || (h.name || '').toLowerCase().includes(query) || (h.details?.[year]?.Candidate || '').toLowerCase().includes(query));
-
-        if (isMatch && acNo) matchedCount++;
-        return {
-          fillColor: getColor(party),
-          weight: isMatch ? 1.2 : 0.5,
-          opacity: 1,
-          color: '#0f172a',
-          fillOpacity: isMatch ? 0.88 : 0.14
-        };
-      },
-      onEachFeature: (feature, layer) => {
-        const acNo = getFeatureAcNo(feature.properties);
-        const h = seatHistory[acNo];
-        if (h) {
-          const w = h.details[year];
-          layer.bindTooltip(`<strong>#${acNo} ${h.name}</strong><br/>${year}: ${w ? w.Party + ' (' + w.Candidate + ')' : '-'}<br/>2012→17→22: ${h[2012]} → ${h[2017]} → ${h[2022]}`);
-          layer.on('click', () => inspectSeat(acNo));
-          layer.on('mouseover', () => inspectSeat(acNo));
-        }
-      }
-    }).addTo(map);
-    if (geoLayer.getBounds().isValid()) map.fitBounds(geoLayer.getBounds());
-  } else {
-    const mapBox = document.getElementById('punjabMap');
-    mapBox.style.padding = '0.75rem';
-    mapBox.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:0.4rem;">` +
-      yearWinners.map(w => {
-        const h = seatHistory[w.Constituency_No] || {};
-        const isMatch = (f12 === 'ALL' || h[2012] === f12) &&
-                        (f17 === 'ALL' || h[2017] === f17) &&
-                        (f22 === 'ALL' || h[2022] === f22) &&
-                        (!query || w.Constituency_Name.toLowerCase().includes(query) || (w.Candidate || '').toLowerCase().includes(query));
-        if (isMatch) matchedCount++;
-        return `<div onclick="inspectSeat(${w.Constituency_No})" onmouseover="inspectSeat(${w.Constituency_No})"
-          style="background:${getColor(w.Party)};opacity:${isMatch ? 1 : 0.18};padding:0.4rem 0.5rem;border-radius:6px;font-size:0.74rem;font-weight:600;color:#fff;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-          ${w.Constituency_No}. ${w.Constituency_Name}
-        </div>`;
-      }).join('') + `</div>`;
-  }
-
-  document.getElementById('gridCount').textContent = `Highlighting ${matchedCount || yearWinners.length} of ${yearWinners.length} seats`;
+  const matchedCount = renderRegionalSeats(year, region, query, f12, f17, f22);
+  document.getElementById('gridCount').textContent = `Highlighting ${matchedCount} of ${yearWinners.length} seats`;
 
   const filteredTable = yearWinners.filter(w => {
     const h = seatHistory[w.Constituency_No] || {};
@@ -563,6 +741,9 @@ function renderSankey() {
   document.getElementById(id).addEventListener('change', renderDashboard)
 );
 document.getElementById('searchInput').addEventListener('input', renderDashboard);
+document.getElementById('khararSheetSelect').addEventListener('change', renderKhararTable);
+document.getElementById('khararGradeFilter').addEventListener('change', renderKhararTable);
+document.getElementById('khararSearchInput').addEventListener('input', renderKhararTable);
 
 init();
 </script>
